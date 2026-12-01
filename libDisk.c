@@ -1,56 +1,85 @@
-#include <stdio.h>
-#include <stdlib.h>
+#define _POSIX_C_SOURCE 200809L
+
 #include <fcntl.h>     // open() and flags such as O_RDONLY and O_RDWR
 #include <unistd.h>    // close(), read(), write(), lseek(), ftruncate()
 #include <sys/types.h> // types such as off_t
 #include <sys/stat.h>  // fstat() and file permission constants
-#include <errno.h>     // errno, if you inspect the cause of a system-call failure
+#include "libDisk.h"
+#include "tinyFS_errno.h"
 
 #define BLOCKSIZE 256
 //need to pass buffers into readBlock and writeBlock that are BLOCKSIZE bytes long
-#define FAILURE -1
-//Return value indicating a function failed.
-//A custom error code system must be implemented. 
-//FAILURE is a placeholder for a negative integer indicating a function failed.
-
-int openDisk(char *filename, int nBytes);
-int closeDisk(int disk);
-int readBlock(int disk, int bNum, void *block);
-int writeBlock(int disk, int bNum, void *block);
-
 
 int openDisk(char *filename, int nBytes) {
     /* Open a UNIX file.
      *param filename: The name of the file to open.
      *param nBytes: The number of bytes to use from the file to simulate a disk.
      *retval on success: the file descriptor of the opened file filename (non-negative integer).
-     *retval on failure: FAILURE (placeholder).
+     *retval on failure: a negative error code.
      * 
      * nBytes:
      * Use the first nBytes of the file to simulate a disk.
      * nBytes must be a multiple of BLOCKSIZE. If it is not, round it down to the next multiple of BLOCKSIZE.
-     * If the next lowest multiple of BLOCKSIZE is less than BLOCKSIZE, return FAILURE.
+     * If the next lowest multiple of BLOCKSIZE is less than BLOCKSIZE, return an error.
      * If nBytes > BLOCKSIZE and a file named filename already exists, overwrite the existing file's content.
      * If nBytes = 0, you are opening an existing disk. In this case, DO NOT OVERWRITE existing data.
-     * If nBytes = 0 AND the file does not exist, return FAILURE.
+     * If nBytes = 0 AND the file does not exist, return an error.
      * 
      * 
      * create function closeDisk AFTER IMPLEMENTING openDisk.
      * 
      */
+    int disk;
+
+    if (filename == NULL || nBytes < 0) {
+        return TFS_ERR_INVALID_ARGUMENT;
+    }
+
+    /*open an existing disk without overwriting its contents*/
+    if (nBytes == 0) {
+        disk = open(filename, O_RDWR);
+        if (disk < 0) {
+            return TFS_ERR_OPEN;
+        }
+        return disk;
+    }
+
+    if (nBytes < BLOCKSIZE) {
+        return TFS_ERR_INVALID_ARGUMENT;
+    }
+
+    /*round disk size down to a multiple of BLOCKSIZE*/
+    nBytes = nBytes - (nBytes % BLOCKSIZE);
+    disk = open(filename, O_RDWR | O_CREAT | O_TRUNC, 0666);
+    if (disk < 0) {
+        return TFS_ERR_OPEN;
+    }
+
+    /*set the size of the disk file*/
+    if (ftruncate(disk, (off_t)nBytes) < 0) {
+        close(disk);
+        return TFS_ERR_OPEN;
+    }
+
+    return disk;
 }
 
 int closeDisk(int disk) {
     /* Close the UNIX file opened in openDisk.
      * param disk: the file descriptor of the open file to be closed.
      * retval on success: 0
-     * retval on failure: FAILURE (placeholder).
+     * retval on failure: a negative error code.
      *
      * Implementation depends on openDisk implementation.
      * Functionality includes:
      *      freeing resources allocated in openDisk
      *      closing the open file's file descriptor
      */
+    if (close(disk) < 0) {
+        return TFS_ERR_CLOSE;
+    }
+
+    return 0;
 }
 
 int readBlock(int disk, int bNum, void *block) {
@@ -60,7 +89,7 @@ int readBlock(int disk, int bNum, void *block) {
      *param bNum: the logical block within that disk to be read from.
      *param *block: a pointer to a buffer where the data we read from disk is copied to.
      *retval on success: 0
-     *retval on failure: FAILURE (placeholder).
+     *retval on failure: a negative error code.
      *
      *
      * Read an entire block (size BLOCKSIZE) from the open disk (disk) and copy it into the buffer (block).
@@ -71,9 +100,33 @@ int readBlock(int disk, int bNum, void *block) {
      * LOGICAL TO PHYSICAL BLOCK TRANSLATION:
      * bNum * BLOCKSIZE is the offset in bytes from the beginning of the disk.
      * 
-     * If the disk is unavailable (it has not been opened), return FAILURE.
+     * If the disk is unavailable (it has not been opened), return an error.
      * 
      */
+    struct stat disk_info;
+    off_t offset;
+    ssize_t bytes_read;
+
+    if (bNum < 0 || block == NULL) {
+        return TFS_ERR_INVALID_ARGUMENT;
+    }
+
+    /*check that the requested block fits within the disk*/
+    if (fstat(disk, &disk_info) < 0) {
+        return TFS_ERR_READ;
+    }
+    if (disk_info.st_size < BLOCKSIZE ||
+        (off_t)bNum > (disk_info.st_size - BLOCKSIZE) / BLOCKSIZE) {
+        return TFS_ERR_INVALID_ARGUMENT;
+    }
+
+    offset = (off_t)bNum * BLOCKSIZE;
+    bytes_read = pread(disk, block, BLOCKSIZE, offset);
+    if (bytes_read != BLOCKSIZE) {
+        return TFS_ERR_READ;
+    }
+
+    return 0;
 }
 
 int writeBlock(int disk, int bNum, void *block) {
@@ -84,12 +137,36 @@ int writeBlock(int disk, int bNum, void *block) {
      * param bNum: the logical block within that disk to be written to.
      * param *block: a pointer to a buffer containing the data to be written to the disk.
      * retval on success: 0
-     * retval on failure: FAILURE (placeholder).
+     * retval on failure: a negative error code.
      *
      * block must be BLOCKSIZE bytes long.
      * LOGICAL TO PHYSICAL BLOCK TRANSLATION is the same as readBlock.
      *
      *
      */
+    struct stat disk_info;
+    off_t offset;
+    ssize_t bytes_written;
+
+    if (bNum < 0 || block == NULL) {
+        return TFS_ERR_INVALID_ARGUMENT;
+    }
+
+    /*check that the requested block fits within the disk*/
+    if (fstat(disk, &disk_info) < 0) {
+        return TFS_ERR_WRITE;
+    }
+    if (disk_info.st_size < BLOCKSIZE ||
+        (off_t)bNum > (disk_info.st_size - BLOCKSIZE) / BLOCKSIZE) {
+        return TFS_ERR_INVALID_ARGUMENT;
+    }
+
+    offset = (off_t)bNum * BLOCKSIZE;
+    bytes_written = pwrite(disk, block, BLOCKSIZE, offset);
+    if (bytes_written != BLOCKSIZE) {
+        return TFS_ERR_WRITE;
+    }
+
+    return 0;
 
 }

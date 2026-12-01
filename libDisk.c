@@ -1,3 +1,10 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <fcntl.h>     // open() and flags such as O_RDONLY and O_RDWR
+#include <unistd.h>    // close(), read(), write(), lseek(), ftruncate()
+#include <sys/types.h> // types such as off_t
+#include <sys/stat.h>  // fstat() and file permission constants
+#include <errno.h>     // errno, if you inspect the cause of a system-call failure
 
 #define BLOCKSIZE 256
 //need to pass buffers into readBlock and writeBlock that are BLOCKSIZE bytes long

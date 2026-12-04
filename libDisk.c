@@ -7,7 +7,9 @@
 #include "libDisk.h"
 #include "tinyFS_errno.h"
 
+#define READ_WRITE_PERMS 0b110110110 /*rw-rw-rw-, enable read and write but not execute for everyone.*/
 #define BLOCKSIZE 256
+
 //need to pass buffers into readBlock and writeBlock that are BLOCKSIZE bytes long
 
 int openDisk(char *filename, int nBytes) {
@@ -31,34 +33,36 @@ int openDisk(char *filename, int nBytes) {
      */
     int disk;
 
+    /*test arguments*/
     if (filename == NULL || nBytes < 0) {
-        return TFS_ERR_INVALID_ARGUMENT;
+        return ERROR_INVALID_ARGUMENT;
     }
 
-    /*open an existing disk without overwriting its contents*/
+    /*test successful opening of disk file*/
     if (nBytes == 0) {
         disk = open(filename, O_RDWR);
         if (disk < 0) {
-            return TFS_ERR_OPEN;
+            return ERROR_OPEN;
         }
         return disk;
     }
 
+    /*test that requested disk size is valid (within the size of one block)*/
     if (nBytes < BLOCKSIZE) {
-        return TFS_ERR_INVALID_ARGUMENT;
+        return ERROR_INVALID_ARGUMENT;
     }
 
     /*round disk size down to a multiple of BLOCKSIZE*/
     nBytes = nBytes - (nBytes % BLOCKSIZE);
-    disk = open(filename, O_RDWR | O_CREAT | O_TRUNC, 0666);
+    disk = open(filename, O_RDWR | O_CREAT | O_TRUNC, READ_WRITE_PERMS);
     if (disk < 0) {
-        return TFS_ERR_OPEN;
+        return ERROR_OPEN;
     }
 
     /*set the size of the disk file*/
     if (ftruncate(disk, (off_t)nBytes) < 0) {
         close(disk);
-        return TFS_ERR_OPEN;
+        return ERROR_OPEN;
     }
 
     return disk;
@@ -76,7 +80,7 @@ int closeDisk(int disk) {
      *      closing the open file's file descriptor
      */
     if (close(disk) < 0) {
-        return TFS_ERR_CLOSE;
+        return ERROR_CLOSE;
     }
 
     return 0;
@@ -108,22 +112,22 @@ int readBlock(int disk, int bNum, void *block) {
     ssize_t bytes_read;
 
     if (bNum < 0 || block == NULL) {
-        return TFS_ERR_INVALID_ARGUMENT;
+        return ERROR_INVALID_ARGUMENT;
     }
 
     /*check that the requested block fits within the disk*/
     if (fstat(disk, &disk_info) < 0) {
-        return TFS_ERR_READ;
+        return ERROR_READ;
     }
     if (disk_info.st_size < BLOCKSIZE ||
         (off_t)bNum > (disk_info.st_size - BLOCKSIZE) / BLOCKSIZE) {
-        return TFS_ERR_INVALID_ARGUMENT;
+        return ERROR_INVALID_ARGUMENT;
     }
 
     offset = (off_t)bNum * BLOCKSIZE;
     bytes_read = pread(disk, block, BLOCKSIZE, offset);
     if (bytes_read != BLOCKSIZE) {
-        return TFS_ERR_READ;
+        return ERROR_READ;
     }
 
     return 0;
@@ -149,22 +153,22 @@ int writeBlock(int disk, int bNum, void *block) {
     ssize_t bytes_written;
 
     if (bNum < 0 || block == NULL) {
-        return TFS_ERR_INVALID_ARGUMENT;
+        return ERROR_INVALID_ARGUMENT;
     }
 
     /*check that the requested block fits within the disk*/
     if (fstat(disk, &disk_info) < 0) {
-        return TFS_ERR_WRITE;
+        return ERROR_WRITE;
     }
     if (disk_info.st_size < BLOCKSIZE ||
         (off_t)bNum > (disk_info.st_size - BLOCKSIZE) / BLOCKSIZE) {
-        return TFS_ERR_INVALID_ARGUMENT;
+        return ERROR_INVALID_ARGUMENT;
     }
 
     offset = (off_t)bNum * BLOCKSIZE;
     bytes_written = pwrite(disk, block, BLOCKSIZE, offset);
     if (bytes_written != BLOCKSIZE) {
-        return TFS_ERR_WRITE;
+        return ERROR_WRITE;
     }
 
     return 0;

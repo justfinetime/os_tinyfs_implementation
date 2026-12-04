@@ -28,7 +28,7 @@ int main(void) {
     /*format a disk, create a file, and write across multiple blocks*/
     assert(tfs_mkfs(disk_name, 5 * BLOCKSIZE) == 0);
     assert(tfs_mount(disk_name) == 0);
-    assert(tfs_mount(disk_name) == TFS_ERR_ALREADY_MOUNTED);
+    assert(tfs_mount(disk_name) == ERROR_ALREADY_MOUNTED);
     file = tfs_openFile("testfile");
     assert(file >= 0);
     assert(tfs_writeFile(file, data, 600) == 0);
@@ -38,20 +38,20 @@ int main(void) {
         assert(tfs_readByte(file, &byte) == 0);
         assert(byte == data[i]);
     }
-    assert(tfs_readByte(file, &byte) == TFS_ERR_END_OF_FILE);
+    assert(tfs_readByte(file, &byte) == ERROR_END_OF_FILE);
     assert(tfs_seek(file, 251) == 0);
     assert(tfs_readByte(file, &byte) == 0 && byte == data[251]);
     assert(tfs_readByte(file, &byte) == 0 && byte == data[252]);
 
     /*the disk is full; a failed overwrite must keep the old file*/
-    assert(tfs_openFile("another") == TFS_ERR_DISK_FULL);
-    assert(tfs_writeFile(file, data, 900) == TFS_ERR_DISK_FULL);
+    assert(tfs_openFile("another") == ERROR_DISK_FULL);
+    assert(tfs_writeFile(file, data, 900) == ERROR_DISK_FULL);
     assert(tfs_seek(file, 0) == 0);
     assert(tfs_readByte(file, &byte) == 0 && byte == data[0]);
 
     /*close and remount to check that the contents remain on disk*/
     assert(tfs_closeFile(file) == 0);
-    assert(tfs_readByte(file, &byte) == TFS_ERR_BAD_DESCRIPTOR);
+    assert(tfs_readByte(file, &byte) == ERROR_BAD_DESCRIPTOR);
     assert(tfs_unmount() == 0);
     assert(tfs_mount(disk_name) == 0);
     file = tfs_openFile("testfile");
@@ -64,11 +64,11 @@ int main(void) {
     second = tfs_openFile("testfile");
     assert(second >= 0);
     assert(tfs_deleteFile(file) == 0);
-    assert(tfs_readByte(second, &byte) == TFS_ERR_BAD_DESCRIPTOR);
+    assert(tfs_readByte(second, &byte) == ERROR_BAD_DESCRIPTOR);
     file = tfs_openFile("another");
     assert(file >= 0 && tfs_writeFile(file, data, 600) == 0);
     assert(tfs_writeFile(file, NULL, 0) == 0);
-    assert(tfs_readByte(file, &byte) == TFS_ERR_END_OF_FILE);
+    assert(tfs_readByte(file, &byte) == ERROR_END_OF_FILE);
     assert(tfs_deleteFile(file) == 0);
     assert(tfs_unmount() == 0);
 
